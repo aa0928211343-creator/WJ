@@ -1,0 +1,4 @@
+interface:
+  display_name: "gh-Slots 买量视频制作"
+  short_description: "先选任务，再分析思路、制作成片、整理项目或从 GitHub 更新技能"
+  default_prompt: "请启动 $gh-slots-video-ads，先显示四项菜单，等我选择。"
