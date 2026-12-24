@@ -1,5 +1,12 @@
 # Slots 买量视频制作 · 更新日志
 
+## v1.2.1 · 2026-12-24 11:47 +0800
+
+完善 TapNow 专属画布、按用途选模和分步验收流程，补充真人表演、机台对位、原速录屏配音和字幕角标复核方法。
+
+- 新增文件  `references/case-player.md`
+- 修改文件  `SKILL.md`、`references/cabinet.md`、`references/checks.md`、`references/delivery.md`、`references/tapnow.md`、`references/treatment.md`
+
 ## v1.2.0 · 2026-12-24 10:25 +0800
 
 选择菜单 4 即可从内置的 GitHub 仓库检查新版并自动更新，无需填写地址，更新前会备份并保留本地修改。
