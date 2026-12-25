@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only comparison of video specs, timestamped RGB regions and first audio payload."""
 import argparse
+from fractions import Fraction
 import json
 import shutil
 import subprocess
@@ -89,6 +90,62 @@ def compare(args, paths, specs, rect):
                 rgb_differences=len(changed), first_rgb_differences=changed[:20])
 
 
+def read_packets(tool, path, spec, kind):
+    """Compare packet order on the actual stream clock, including AAC trim."""
+    if kind == "audio" and not spec["audio"]:
+        raise ValueError(f"缺少要求保留的音轨 {path}")
+    stream = spec if kind == "video" else spec["audio"][0]
+    info = json.loads(run(tool, "-select_streams", stream["index"], "-show_packets",
+                          "-show_streams", "-show_data_hash", "sha256", "-show_entries",
+                          "stream=codec_name,time_base,extradata_hash:"
+                          "packet=pts,dts,duration,data_hash:"
+                          "packet_side_data=skip_samples,discard_padding", "-of", "json", path))
+    packets = info.get("packets", [])
+    if len(info.get("streams", [])) != 1 or not packets:
+        raise ValueError(f"未找到要求核验的 {kind} 数据包 {path}")
+    desc = info["streams"][0]
+    unit = Fraction(desc["time_base"])
+    if unit <= 0:
+        raise ValueError("流时间基无效")
+    return desc, unit, packets
+
+
+def compare_packets(tool, paths, specs, kind):
+    left, right = [read_packets(tool, p, s, kind) for p, s in zip(paths, specs)]
+    a, ta, x = left
+    b, tb, y = right
+    diffs = {key: 0 for key in ("payload", "pts", "dts", "duration", "trim", "incomplete")}
+    examples = []
+
+    def trim(p):
+        return tuple(sum(int(s.get(k, 0)) for s in p.get("side_data_list", []))
+                     for k in ("skip_samples", "discard_padding"))
+
+    for i, (u, v) in enumerate(zip(x, y)):
+        reasons = []
+        if not u.get("data_hash") or not v.get("data_hash"):
+            reasons.append("incomplete")
+        elif u["data_hash"] != v["data_hash"]:
+            reasons.append("payload")
+        for k in ("pts", "dts", "duration"):
+            if any(t.get(k) in (None, "N/A") for t in (u, v)):
+                reasons.append("incomplete")
+            elif int(u[k]) * ta != int(v[k]) * tb:
+                reasons.append(k)
+        if trim(u) != trim(v):
+            reasons.append("trim")
+        for k in set(reasons):
+            diffs[k] += 1
+        if reasons and len(examples) < 8:
+            examples.append({"packet": i, "reasons": sorted(set(reasons)),
+                             "base_pts": u.get("pts"), "candidate_pts": v.get("pts")})
+    config = all(a.get(k) == b.get(k) for k in ("codec_name", "extradata_hash"))
+    return dict(equal=config and len(x) == len(y) and not any(diffs.values()),
+                packets=[len(x), len(y)], time_bases=[str(ta), str(tb)],
+                codec_config_equal=config, unmatched=abs(len(x) - len(y)),
+                differences=diffs, examples=examples)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("base", type=Path)
@@ -96,6 +153,8 @@ def main():
     p.add_argument("--roi", type=numbers, metavar="X,Y,W,H", action="append", default=[])
     p.add_argument("--frames", type=numbers, metavar="N,N,...", help="0 起算的抽查帧号，配合 --roi")
     p.add_argument("--audio", action="store_true", help="对比第一条音轨压缩载荷")
+    p.add_argument("--packets", choices=("audio", "video", "both"),
+                   help="逐包核对指定轨的压缩内容和时间，差异或证据不足时返回非零")
     p.add_argument("--ffmpeg", default="ffmpeg")
     p.add_argument("--ffprobe")
     args = p.parse_args()
@@ -111,6 +170,9 @@ def main():
             args.ffprobe = str(near.resolve()) if near.is_file() else "ffprobe"
         specs = [probe(args.ffprobe, v) for v in paths]
         out = dict(base=specs[0], candidate=specs[1])
+        if args.packets:
+            kinds = ("video", "audio") if args.packets == "both" else (args.packets,)
+            out["packets"] = {k: compare_packets(args.ffprobe, paths, specs, k) for k in kinds}
         if args.audio:
             audio = [run(args.ffmpeg, "-nostdin", "-xerror", "-i", v, "-map", "0:a:0",
                          "-c:a", "copy", "-f", "hash", "-hash", "sha256", "-")
@@ -120,7 +182,9 @@ def main():
         if args.roi:
             out["regions"] = [compare(args, paths, specs, r) for r in args.roi]
         print(json.dumps(out, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, KeyError, IndexError) as e:
+        if args.packets and not all(z["equal"] for z in out["packets"].values()):
+            raise SystemExit(1)
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError) as e:
         p.error(str(e))
 
 

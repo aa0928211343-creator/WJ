@@ -1,5 +1,12 @@
 # Slots 买量视频制作 · 更新日志
 
+## v1.3.0 · 2026-12-25 16:19 +0800
+
+补充多主题换角、动作合成与原声修复流程，新增重复声音定位和音视频逐包核验，简化分阶段工程整理与报告。
+
+- 新增文件  `references/variants.md`、`scripts/find_repeats.py`
+- 修改文件  `SKILL.md`、`references/checks.md`、`references/delivery.md`、`references/gameplay.md`、`references/organize.md`、`references/replacement.md`、`references/tapnow.md`、`references/treatment.md`、`scripts/verify.py`
+
 ## v1.2.1 · 2026-12-24 11:47 +0800
 
 完善 TapNow 专属画布、按用途选模和分步验收流程，补充真人表演、机台对位、原速录屏配音和字幕角标复核方法。
